@@ -108,6 +108,14 @@ def review_script(script, request, directory):
                                 and cached.get('model') == model
                                 and cached.get('web_fact_check') == web_enabled)
         if cache_matches or legacy_final_matches:
+            # Older reports fingerprinted the locally repaired script without saving
+            # that repaired text. Trust the exact final signature and heal the cache
+            # before a resume can replace script.txt with the stale reviewer output.
+            if (signature == cached.get('final_signature')
+                    and cached.get('final_script', '').strip() != script.strip()):
+                cached['final_script'] = script.strip()
+                cached['recovered_local_sentence_repair'] = True
+                p.save_json(path, cached)
             if not cached.get('approved'):
                 if stale_length_conflict(cached, request['minutes']):
                     cached.update(approved=True, remaining_issues=[], recovered_stale_length_review=True,
@@ -269,7 +277,8 @@ def review_script(script, request, directory):
     approved = passed_scores and no_high and not final_findings
     final_signature = p.fingerprint({'version': VERSION, 'script': final_script, 'request': request,
                                      'model': model, 'web_fact_check': web_enabled})
-    report = {**review, 'approved': approved, 'signature': signature, 'final_signature': final_signature,
+    report = {**review, 'approved': approved, 'final_script': final_script,
+              'signature': signature, 'final_signature': final_signature,
               'version': VERSION, 'request': request, 'model': model,
               'web_fact_check': web_enabled, 'initial_deterministic_findings': initial_findings,
               'final_deterministic_findings': final_findings, 'correction_retry': correction_retry,

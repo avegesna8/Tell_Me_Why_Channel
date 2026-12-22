@@ -126,6 +126,11 @@ class ScriptQualityTests(unittest.TestCase):
             report = json.loads((Path(tmp)/'script-quality.json').read_text())
             self.assertTrue(report['approved'])
             self.assertTrue(report['local_sentence_repair'])
+            self.assertEqual(report['final_script'], result)
+
+            resumed = q.review_script(result, {'idea': 'A topic', 'minutes': 1}, Path(tmp))
+            self.assertEqual(resumed, result)
+            self.assertEqual(post.call_count, 2)
 
     def test_sentence_splitter_uses_natural_boundary(self):
         sentence = ('One ' + ' '.join(f'word{i}' for i in range(30)) +
@@ -163,6 +168,28 @@ class ScriptQualityTests(unittest.TestCase):
         self.assertFalse(q.stale_length_conflict(review, 1))
 
 class ScriptQualityResumeTests(unittest.TestCase):
+    def test_repairs_legacy_cache_that_fingerprinted_but_did_not_save_local_repair(self):
+        long_sentence = 'This ' + ' '.join(f'detail{i}' for i in range(105)) + ', and it finishes clearly.'
+        draft = ' '.join(f'Draft point {i} introduces a useful detail.' for i in range(24))
+        request = {'idea': 'A topic', 'minutes': 1}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                q.p, 'api_post', side_effect=[review_response(script=long_sentence),
+                                              review_response(script=long_sentence)]) as post:
+            root = Path(tmp)
+            repaired = q.review_script(draft, request, root)
+            report_path = root/'script-quality.json'
+            legacy_report = json.loads(report_path.read_text())
+            legacy_report['final_script'] = long_sentence
+            report_path.write_text(json.dumps(legacy_report))
+
+            resumed = q.review_script(repaired, request, root)
+
+            self.assertEqual(resumed, repaired)
+            self.assertEqual(post.call_count, 2)
+            healed = json.loads(report_path.read_text())
+            self.assertEqual(healed['final_script'], repaired)
+            self.assertTrue(healed['recovered_local_sentence_repair'])
+
     def test_reviewed_final_script_reuses_same_review(self):
         draft = ' '.join(f'Draft point {i} introduces a useful detail.' for i in range(24))
         final = ' '.join(f'Final point {i} adds a clear useful detail.' for i in range(24))
