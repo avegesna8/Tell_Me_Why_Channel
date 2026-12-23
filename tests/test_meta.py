@@ -99,6 +99,13 @@ class MetaTests(unittest.TestCase):
                 r"code=100; subcode=2207009; OAuthException; Invalid upload request; trace=trace-id"):
             Meta.check(failed, "Instagram Reel transfer")
 
+    def test_upload_error_reports_top_level_details_and_redacts_token(self):
+        failed = response(status=400, payload={
+            "error_code": 100, "error_message": "Invalid upload for private-token"})
+        failed.request = Mock(headers={"Authorization": "OAuth private-token"})
+        with self.assertRaisesRegex(RuntimeError, r"code=100; Invalid upload for \[redacted\]"):
+            Meta.check(failed, "Instagram Reel transfer")
+
     def test_unknown_long_upload_is_not_retried(self):
         client = self.make_client()
         with tempfile.TemporaryDirectory() as tmp:

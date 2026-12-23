@@ -40,11 +40,17 @@ class Meta:
         except ValueError as exc:
             raise RuntimeError(f"Meta {label} returned an unreadable response.") from exc
         if not response.ok or payload.get("error"):
-            error = payload.get("error", {})
+            # The upload host can return error fields at the top level.
+            error = payload.get("error") or payload
             if isinstance(error, dict):
-                message = re.sub(r"\s+", " ", str(error.get("message", ""))).strip()[:240]
+                message = re.sub(r"\s+", " ", str(error.get("message") or error.get("error_message") or "")).strip()
+                authorization = response.request.headers.get("Authorization", "") if response.request else ""
+                if isinstance(authorization, str) and " " in authorization:
+                    message = message.replace(authorization.split(" ", 1)[1], "[redacted]")
+                message = message[:240]
                 details = [
-                    f"code={error['code']}" if error.get("code") is not None else "",
+                    f"code={error.get('code', error.get('error_code'))}"
+                    if error.get("code", error.get("error_code")) is not None else "",
                     f"subcode={error['error_subcode']}" if error.get("error_subcode") is not None else "",
                     str(error.get("type", ""))[:80],
                     message,
