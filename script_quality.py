@@ -98,10 +98,18 @@ def review_script(script, request, directory):
     path = directory / 'script-quality.json'
     web_enabled = os.getenv('SCRIPT_WEB_FACT_CHECK', '').lower() in ('1', 'true', 'yes')
     model = os.getenv('OPENAI_REVIEW_MODEL') or os.getenv('OPENAI_PLAN_MODEL', 'gpt-4.1-mini')
-    signature = p.fingerprint({'version': VERSION, 'script': script, 'request': request,
-                               'model': model, 'web_fact_check': web_enabled})
+    review_context = {'version': VERSION, 'request': request,
+                      'model': model, 'web_fact_check': web_enabled}
+    signature = p.fingerprint({**review_context, 'script': script})
     if path.exists():
         cached = json.loads(path.read_text())
+        if cached.get('approved') and cached.get('local_sentence_repair'):
+            repaired = split_overlong_sentences(script)
+            if p.fingerprint({**review_context, 'script': repaired}) == cached.get('final_signature'):
+                if cached.get('final_script') != repaired:
+                    cached.update(final_script=repaired, recovered_local_sentence_repair=True)
+                    p.save_json(path, cached)
+                return repaired
         cache_matches = signature in (cached.get('signature'), cached.get('final_signature'))
         legacy_final_matches = (cached.get('approved') and 'pronunciations' in cached
                                 and cached.get('final_script', '').strip() == script.strip()

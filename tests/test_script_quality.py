@@ -182,13 +182,16 @@ class ScriptQualityResumeTests(unittest.TestCase):
             legacy_report['final_script'] = long_sentence
             report_path.write_text(json.dumps(legacy_report))
 
-            resumed = q.review_script(repaired, request, root)
+            resumed = q.review_script(long_sentence, request, root)
 
             self.assertEqual(resumed, repaired)
             self.assertEqual(post.call_count, 2)
             healed = json.loads(report_path.read_text())
             self.assertEqual(healed['final_script'], repaired)
             self.assertTrue(healed['recovered_local_sentence_repair'])
+            self.assertEqual(q.review_script(long_sentence, request, root), repaired)
+            self.assertEqual(q.review_script(repaired, request, root), repaired)
+            self.assertEqual(post.call_count, 2)
 
     def test_reviewed_final_script_reuses_same_review(self):
         draft = ' '.join(f'Draft point {i} introduces a useful detail.' for i in range(24))
