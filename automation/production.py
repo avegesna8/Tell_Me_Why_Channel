@@ -184,12 +184,22 @@ def thumbnail(project, meta, comments=""):
         return path
     payload = {'model': os.getenv('OPENAI_IMAGE_MODEL', 'gpt-image-2'), 'prompt': prompt,
                'size': '1536x1024', 'quality': 'medium', 'n': 1, 'output_format': 'png'}
-    result = p.api_post('https://api.openai.com/v1', 'OPENAI_API_KEY', '/images/edits', payload, image_reference=ref).json()
-    raw = project / 'thumbnail-source.png'
-    p.atomic_write(raw, base64.b64decode(result['data'][0]['b64_json'], validate=True))
-    p.run_ffmpeg(['-i', str(raw), '-vf', 'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720',
+    source = 'generated'
+    try:
+        result = p.api_post('https://api.openai.com/v1', 'OPENAI_API_KEY', '/images/edits', payload, image_reference=ref).json()
+    except RuntimeError as exc:
+        raw = project / 'video.mp4'
+        if 'safety system' not in str(exc).lower() or not raw.is_file():
+            raise
+        source = 'video-frame'
+        print('Thumbnail request rejected by the image safety system. Using a frame from the rendered video.', flush=True)
+    else:
+        raw = project / 'thumbnail-source.png'
+        p.atomic_write(raw, base64.b64decode(result['data'][0]['b64_json'], validate=True))
+    input_args = ['-ss', '1'] if source == 'video-frame' else []
+    p.run_ffmpeg([*input_args, '-i', str(raw), '-vf', 'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720',
                   '-frames:v', '1', '-q:v', '3', str(path)])
-    p.save_json(stamp, {'signature': signature})
+    p.save_json(stamp, {'signature': signature, 'source': source})
     return path
 
 
