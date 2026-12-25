@@ -10,6 +10,10 @@ on:
         description: List saved production files instead of writing a connection probe
         type: boolean
         default: false
+      instagram_item:
+        description: Queue item ID whose saved Instagram container should be checked
+        type: string
+        default: ''
 permissions:
   contents: read
   id-token: write
@@ -38,8 +42,23 @@ jobs:
         env:
           GCS_BUCKET: ${{ vars.GCS_BUCKET }}
         run: gcloud storage ls --long "gs://$GCS_BUCKET/pipeline/projects/**"
+      - name: Check saved Instagram container
+        if: inputs.instagram_item != ''
+        env:
+          GCS_BUCKET: ${{ vars.GCS_BUCKET }}
+          ITEM_ID: ${{ inputs.instagram_item }}
+          META_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          container_id="$(gcloud storage cat "gs://$GCS_BUCKET/pipeline/state.json" |
+            jq -er --arg item "$ITEM_ID" '.[$item].platform_uploads.instagram.short.container_id // empty')"
+          [[ "$container_id" =~ ^[0-9]+$ ]]
+          curl --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer $META_TOKEN" \
+            "https://graph.facebook.com/v26.0/$container_id?fields=status_code" |
+            jq '{status_code, error_code: .error.code, error_subcode: .error.error_subcode}'
       - name: Check private bucket read and write access
-        if: ${{ !inputs.inspect_progress && !inputs.verify_audio }}
+        if: ${{ !inputs.inspect_progress && !inputs.verify_audio && inputs.instagram_item == '' }}
         env:
           GCS_BUCKET: ${{ vars.GCS_BUCKET }}
         run: |
