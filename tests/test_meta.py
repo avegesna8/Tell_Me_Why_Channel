@@ -90,6 +90,24 @@ class MetaTests(unittest.TestCase):
         publish = client.session.post.call_args_list[2]
         self.assertEqual(publish.kwargs["data"], {"creation_id": "container-id"})
 
+    def test_finished_instagram_container_is_published_without_reupload(self):
+        client = self.make_client()
+        client.session.get.side_effect = [
+            response(payload={"status_code": "FINISHED"}),
+            response(payload={"status_code": "FINISHED"}),
+            response(payload={"permalink": "https://www.instagram.com/reel/example/"}),
+        ]
+        client.session.post.return_value = response(payload={"id": "instagram-media-id"})
+        state = {"container_id": "container-id", "upload_url": "https://rupload.facebook.com/example"}
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "short.mp4"
+            video.write_bytes(b"video")
+            result = client.publish_instagram_reel(video, {"description": "Caption"}, state, Mock())
+        self.assertEqual(result, "instagram-media-id")
+        client.session.post.assert_called_once()
+        self.assertEqual(client.session.post.call_args.kwargs["data"], {"creation_id": "container-id"})
+        self.assertNotIn("upload_url", state)
+
     def test_meta_error_includes_safe_diagnostic_fields(self):
         failed = response(status=400, payload={"error": {
             "message": "Invalid upload request", "type": "OAuthException", "code": 100,

@@ -187,6 +187,19 @@ class Meta:
             return state["id"]
         size = Path(path).stat().st_size
 
+        if state.get("container_id") and not state.get("uploaded"):
+            response = self.session.get(
+                f"{GRAPH_ROOT}/{state['container_id']}",
+                params={"fields": "status_code"},
+                timeout=60,
+            )
+            payload = self.check(response, "Instagram Reel resume status")
+            if payload.get("status_code") == "FINISHED":
+                state["uploaded"] = True
+                state.pop("upload_url", None)
+                save()
+                print("Reusing the processed Instagram Reel container.", flush=True)
+
         if not state.get("container_id"):
             if state.get("started"):
                 raise RuntimeError("Instagram Reel initiation outcome is unknown; inspect Instagram before retrying.")
